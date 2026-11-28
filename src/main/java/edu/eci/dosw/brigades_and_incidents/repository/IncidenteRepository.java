@@ -31,4 +31,7 @@ public interface IncidenteRepository extends
             UUID id,
             String eventoId
     );
+
+    /** Incidente creado con una llave de idempotencia del emisor, si ya existe. */
+    Optional<Incidente> findByIdempotencyKey(String idempotencyKey);
 }

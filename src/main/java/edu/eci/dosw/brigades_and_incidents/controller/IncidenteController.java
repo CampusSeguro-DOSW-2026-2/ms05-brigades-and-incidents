@@ -41,16 +41,23 @@ public class IncidenteController {
     }
 
     // Registrar un incidente. Requiere ms05:incident:report (todos menos el auditor).
+    // Con Idempotency-Key, el mismo envío repetido devuelve el incidente ya creado en vez de duplicarlo.
     @PreAuthorize("hasAuthority('ms05:incident:report')")
     @PostMapping
     public ResponseEntity<IncidenteResponse> registrarIncidente(
             @PathVariable String eventoId,
             @Valid @RequestBody CrearIncidenteRequest request,
-            @RequestHeader(value = "X-User-Id", required = false) String reportanteId
+            @RequestHeader(value = "X-User-Id", required = false) String reportanteId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey
     ) {
 
         IncidenteResponse response =
-                incidenteService.registrarIncidente(eventoId, request, reportanteId);
+                incidenteService.registrarIncidente(
+                        eventoId,
+                        request,
+                        reportanteId,
+                        idempotencyKey
+                );
 
         return ResponseEntity.ok(response);
     }

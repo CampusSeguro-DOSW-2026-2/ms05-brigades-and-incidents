@@ -152,6 +152,8 @@ class IncidenteServiceAutorizacionTest {
 
     @Test
     void usuarioInexistenteEnMs01NoPuedeRegistrarIncidente() {
+        // El permiso se valida antes de consultar MS01: el actor debe tenerlo para llegar a esa validación.
+        PermisosPrueba.autenticarComo("ESTUDIANTE");
         when(usuarioClient.consultarUsuario(USUARIO_ID))
                 .thenReturn(null);
 
@@ -194,12 +196,12 @@ class IncidenteServiceAutorizacionTest {
 
     @Test
     void auditorNoPuedeRegistrarIncidentes() {
-        when(usuarioClient.consultarUsuario(USUARIO_ID))
-                .thenReturn(crearUsuario(
-                        "Usuario Auditor",
-                        List.of("AUDITOR"),
-                        "ACTIVO"
-                ));
+        // Sin ms05:incident:report el servicio rechaza antes de consultar MS01.
+        crearUsuario(
+                "Usuario Auditor",
+                List.of("AUDITOR"),
+                "ACTIVO"
+        );
 
         ResponseStatusException excepcion = assertThrows(
                 ResponseStatusException.class,
@@ -211,17 +213,17 @@ class IncidenteServiceAutorizacionTest {
         );
 
         assertEquals(403, excepcion.getStatusCode().value());
+        verifyNoInteractions(usuarioClient);
         verifyNoInteractions(gestionEventoService);
     }
 
     @Test
     void rolDesconocidoNoPuedeRegistrarIncidentes() {
-        when(usuarioClient.consultarUsuario(USUARIO_ID))
-                .thenReturn(crearUsuario(
-                        "Usuario sin permisos",
-                        List.of("ROL_DESCONOCIDO"),
-                        "ACTIVO"
-                ));
+        crearUsuario(
+                "Usuario sin permisos",
+                List.of("ROL_DESCONOCIDO"),
+                "ACTIVO"
+        );
 
         ResponseStatusException excepcion = assertThrows(
                 ResponseStatusException.class,
@@ -233,6 +235,7 @@ class IncidenteServiceAutorizacionTest {
         );
 
         assertEquals(403, excepcion.getStatusCode().value());
+        verifyNoInteractions(usuarioClient);
     }
 
     @Test

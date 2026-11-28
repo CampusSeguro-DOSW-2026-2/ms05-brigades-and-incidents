@@ -45,6 +45,10 @@ public class Incidente {
     @Column(length = 1000)
     private String descripcion;
 
+    // Llave de idempotencia del emisor (MS04): dos envios con la misma llave devuelven el mismo incidente.
+    @Column(name = "idempotency_key", length = 100)
+    private String idempotencyKey;
+
     @Column(nullable = false)
     private OffsetDateTime fechaReporte;
 
@@ -144,6 +148,14 @@ public class Incidente {
 
     public void setDescripcion(String descripcion) {
         this.descripcion = descripcion;
+    }
+
+    public String getIdempotencyKey() {
+        return idempotencyKey;
+    }
+
+    public void setIdempotencyKey(String idempotencyKey) {
+        this.idempotencyKey = idempotencyKey;
     }
 
     public OffsetDateTime getFechaReporte() {

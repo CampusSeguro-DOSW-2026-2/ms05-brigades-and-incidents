@@ -19,6 +19,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -74,14 +75,45 @@ public class IncidenteService {
             CrearIncidenteRequest request,
             String reportanteId
     ) {
+        return registrarIncidente(eventoId, request, reportanteId, null);
+    }
+
+    /**
+     * Registra un incidente y, si el emisor envía una llave de idempotencia, devuelve el incidente ya creado con esa
+     * llave en vez de duplicarlo (RF-BEI-04). MS04 registra la solicitud de asistencia desde el check-in y, cuando su
+     * cliente HTTP corta por timeout, el reenvío periódico repite el mismo envío: con la llave el reintento es seguro.
+     *
+     * @param eventoId evento del incidente
+     * @param request datos del incidente
+     * @param reportanteId usuario autenticado que reporta
+     * @param idempotencyKey llave del emisor; vacía o ausente se ignora
+     * @return el incidente creado, o el ya creado con esa llave
+     */
+    @Transactional
+    public IncidenteResponse registrarIncidente(
+            String eventoId,
+            CrearIncidenteRequest request,
+            String reportanteId,
+            String idempotencyKey
+    ) {
         validarIdentidad(reportanteId);
+
+        String llave = normalizarLlave(idempotencyKey);
+
+        validarPermisosRegistro();
+
+        if (llave != null) {
+            var existente = incidenteRepository.findByIdempotencyKey(llave);
+
+            if (existente.isPresent()) {
+                return respuestaIdempotente(existente.get(), eventoId, reportanteId);
+            }
+        }
 
         UsuarioClient.UsuarioExterno usuario =
                 usuarioClient.consultarUsuario(reportanteId);
 
         validarUsuarioExistenteYActivo(usuario);
-
-        validarPermisosRegistro();
 
         boolean esBrigadista = Permisos.tiene(Permisos.PANEL_VER_PROPIO);
 
@@ -151,6 +183,7 @@ public class IncidenteService {
         incidente.setPrioridad(prioridad);
         incidente.setEstado(estado);
         incidente.setDescripcion(request.descripcion());
+        incidente.setIdempotencyKey(llave);
         incidente.setBrigadistaResponsableId(responsableId);
 
         Incidente incidenteGuardado =
@@ -195,6 +228,42 @@ public class IncidenteService {
         );
 
         return response;
+    }
+
+    /**
+     * Normaliza la llave de idempotencia del emisor: vacía se ignora, y una más larga que la columna se rechaza con
+     * 400 en vez de fallar al guardar.
+     */
+    private static String normalizarLlave(String idempotencyKey) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            return null;
+        }
+        String llave = idempotencyKey.trim();
+        if (llave.length() > 100) {
+            throw new IllegalArgumentException(
+                    "La llave de idempotencia no puede superar 100 caracteres."
+            );
+        }
+        return llave;
+    }
+
+    /**
+     * Devuelve el incidente ya creado con la llave de idempotencia. Solo se entrega a quien lo reportó y en su
+     * evento: si la llave la usó otra solicitud, responde 409 sin exponer el incidente ajeno.
+     */
+    private IncidenteResponse respuestaIdempotente(
+            Incidente existente,
+            String eventoId,
+            String reportanteId
+    ) {
+        if (!Objects.equals(eventoId, existente.getEventoId())
+                || !Objects.equals(reportanteId, existente.getReportanteId())) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "La llave de idempotencia ya fue usada por otra solicitud."
+            );
+        }
+        return incidenteMapper.toResponse(existente);
     }
 
     /**
